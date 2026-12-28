@@ -36,13 +36,14 @@ def test_create_message_no_assets():
 
 
 class FakeElement:
-    def __init__(self, text="", href=None, children=None):
+    def __init__(self, text="", href=None, children=None, data_type=None):
         self.text = text
         self.href = href
+        self.data_type = data_type
         self.children = children or {}
 
     def get_attribute(self, name):
-        return self.href if name == "href" else None
+        return {"href": self.href, "data-type": self.data_type}.get(name)
 
     def find_element(self, by, value):
         return self.children[value][0]
@@ -83,3 +84,26 @@ def test_parse_section_raises_on_unknown_section_without_link():
 
     with pytest.raises(ValueError, match="Card Game Sounds"):
         UnityScraper()._parse_section(section)
+
+
+def page_with_sections(*data_types):
+    """Sale page without a CalloutSlim section"""
+    sections = [FakeElement(data_type=data_type) for data_type in data_types]
+    return FakeElement(children={"main section[data-type]": sections})
+
+
+def test_find_sale_sections_returns_gift_sections():
+    section = FakeElement()
+    page = FakeElement(children={'section[data-type="CalloutSlim"]': [section]})
+
+    assert UnityScraper()._find_sale_sections(page, timeout=0) == [section]
+
+
+def test_find_sale_sections_empty_when_page_has_header_only():
+    assert UnityScraper()._find_sale_sections(page_with_sections("Hero"), timeout=0) == []
+
+
+@pytest.mark.parametrize("data_types", [(), ("Hero", "CalloutWide")])
+def test_find_sale_sections_raises_on_unexpected_page(data_types):
+    with pytest.raises(RuntimeError, match="sections found"):
+        UnityScraper()._find_sale_sections(page_with_sections(*data_types), timeout=0)

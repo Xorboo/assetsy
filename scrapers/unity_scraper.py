@@ -1,5 +1,6 @@
 import re
 
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
@@ -28,8 +29,7 @@ class UnityScraper(ScraperInterface):
 
         assets = []
         try:
-            wait = WebDriverWait(driver, 10)
-            sections = wait.until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, 'section[data-type="CalloutSlim"]')))
+            sections = self._find_sale_sections(driver)
             assets = [asset for asset in map(self._parse_section, sections) if asset]
         finally:
             driver.quit()
@@ -49,6 +49,18 @@ class UnityScraper(ScraperInterface):
             messages.append(" \\- ⚠️ No free items found")
 
         return "🦭 *Unity Free Assets*:\n" + "\n".join(messages)
+
+    def _find_sale_sections(self, driver, timeout: float = 10) -> list:
+        try:
+            wait = WebDriverWait(driver, timeout)
+            return wait.until(EC.presence_of_all_elements_located((By.CSS_SELECTOR, 'section[data-type="CalloutSlim"]')))
+        except TimeoutException:
+            # with no free gift, the page content is the header section only
+            types = [section.get_attribute("data-type") for section in driver.find_elements(By.CSS_SELECTOR, "main section[data-type]")]
+            if types != ["Hero"]:
+                raise RuntimeError(f"No free gift section on the Unity sale page, sections found: {types}") from None
+            self.logger.info("The sale page has no free gift section")
+            return []
 
     def _parse_section(self, section) -> dict | None:
         name = section.find_element(By.TAG_NAME, "h2").text
